@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Repo activity</title>
+  <style>
+    :root {
+      --bg: #0f0f12;
+      --surface: #18181c;
+      --border: #2a2a30;
+      --text: #e4e4e7;
+      --muted: #71717a;
+      --accent: #a78bfa;
+      --accent-dim: rgba(167, 139, 250, 0.15);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem;
+    }
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 0.5rem;
+    }
+    .sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 1.5rem;
+    }
+    .list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .list li {
+      padding: 0.85rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 0.5rem;
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .list li .author { color: var(--accent); font-weight: 500; }
+    .list li .branch { color: #7dd3fc; }
+    .empty {
+      text-align: center;
+      padding: 3rem 1rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .error {
+      padding: 0.75rem 1rem;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      border-radius: 8px;
+      color: #fca5a5;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Repo activity</h1>
+    <p class="sub">Polling every 15 seconds</p>
+    <div id="error" class="error" style="display: none;"></div>
+    <ul class="list" id="events"></ul>
+    <p class="empty" id="empty">No events yet. Push or open a PR in the linked repo to see activity here.</p>
+  </div>
+  <script>
+    const POLL_INTERVAL_MS = 15 * 1000;
+
+    function ordinal(n) {
+      const s = ['th', 'st', 'nd', 'rd'];
+      const v = n % 100;
+      return n + (s[(v - 20) % 10] || s[v] || s[0]);
+    }
+
+    function formatTimestamp(iso) {
+      const d = new Date(iso);
+      const day = ordinal(d.getUTCDate());
+      const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+      const month = months[d.getUTCMonth()];
+      const year = d.getUTCFullYear();
+      let h = d.getUTCHours();
+      const m = d.getUTCMinutes();
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      const min = m < 10 ? '0' + m : m;
+      return `${day} ${month} ${year} - ${h}:${min} ${ampm} UTC`;
+    }
+
+    function formatEvent(ev) {
+      const author = ev.author || 'Someone';
+      const time = formatTimestamp(ev.timestamp);
+      if (ev.action === 'PUSH') {
+        return { line: `${author} pushed to ${ev.to_branch || 'branch'} on ${time}`, time };
+      }
+      if (ev.action === 'PULL_REQUEST') {
+        return { line: `${author} submitted a pull request from ${ev.from_branch || 'branch'} to ${ev.to_branch || 'branch'} on ${time}`, time };
+      }
+      if (ev.action === 'MERGE') {
+        return { line: `${author} merged branch ${ev.from_branch || 'branch'} to ${ev.to_branch || 'branch'} on ${time}`, time };
+      }
+      return { line: `${author} — ${ev.action} on ${time}`, time };
+    }
+
+    function render(events) {
+      const listEl = document.getElementById('events');
+      const emptyEl = document.getElementById('empty');
+      const errorEl = document.getElementById('error');
+      errorEl.style.display = 'none';
+
+      if (!Array.isArray(events) || events.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.style.display = 'block';
+        return;
+      }
+      emptyEl.style.display = 'none';
+      listEl.innerHTML = events.map(ev => {
+        const { line } = formatEvent(ev);
+        const author = (ev.author || 'Someone').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safe = line.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const withAuthor = safe.replace(author, '<span class="author">' + author + '</span>');
+        const withBranches = withAuthor.replace(/\b(staging|master|main|dev|develop)\b/gi, '<span class="branch">$&</span>');
+        return '<li>' + withBranches + '</li>';
+      }).join('');
+    }
+
+    function showError(msg) {
+      const errorEl = document.getElementById('error');
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+    }
+
+    async function fetchEvents() {
+      try {
+        const res = await fetch('/api/events');
+        if (!res.ok) throw new Error('Failed to load events');
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        render(data);
+      } catch (e) {
+        showError(e.message || 'Error loading events.');
+        render([]);
+      }
+    }
+
+    fetchEvents();
+    setInterval(fetchEvents, POLL_INTERVAL_MS);
+  </script>
+</body>
+</html>
