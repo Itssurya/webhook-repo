@@ -1,113 +1,133 @@
-# webhook-repo
+# Webhook Repository — Assignment Submission
 
-Flask webhook endpoint that receives GitHub events (Push, Pull Request, Merge) from **action-repo** and stores them in MongoDB. A minimal UI polls the stored data every 15 seconds and displays the latest repo activity.
-
----
-
-## How it works
-
-1. **action-repo** (a GitHub repo) has a **webhook** configured. When you push, open a PR, or merge a PR there, GitHub sends an HTTP POST to your webhook URL.
-2. **webhook-repo** (this app) receives that POST at `/webhook`, figures out whether it’s a PUSH, PULL_REQUEST, or MERGE, and saves one document per event into **MongoDB** (with `author`, `action`, `from_branch`, `to_branch`, `timestamp`, etc.).
-3. The **UI** at `http://localhost:5000` calls **`/api/events` every 15 seconds**, gets the latest events from MongoDB, and shows lines like:
-   - *"Travis pushed to staging on 1st April 2021 - 9:30 PM UTC"*
-   - *"Travis submitted a pull request from staging to master on ..."*
-   - *"Travis merged branch dev to master on ..."*
-
-So: **GitHub → your /webhook → MongoDB → UI (polling every 15s).**
+A Flask application that implements a **GitHub webhook receiver**. It accepts Push, Pull Request, and Merge events from a configured repository (**action-repo**), persists them in MongoDB, and exposes a minimal web UI that polls and displays the latest repository activity every 15 seconds.
 
 ---
 
-## How to run
+## Overview
 
-**You need:** Python 3.9+ and MongoDB running (locally or a cloud URI).
+This project fulfills the assignment requirements as follows:
+
+- **Webhook endpoint:** Receives GitHub webhook payloads at `POST /webhook`.
+- **Event handling:** Parses and stores **Push**, **Pull Request**, and **Merge** (merged PR) events.
+- **Storage:** Events are saved to MongoDB with structured fields (author, action, branches, timestamp).
+- **UI:** A simple interface at the root URL polls `/api/events` every 15 seconds and displays the latest activity (e.g. *"User pushed to branch on date"*, *"User submitted a pull request from X to Y"*, *"User merged branch A to B"*).
+
+**Flow:** GitHub → `POST /webhook` → MongoDB → UI (polling every 15s).
+
+---
+
+## Tech Stack
+
+- **Python 3.9+** with **Flask**
+- **MongoDB** (local or cloud)
+- **Jinja2** templates for the UI
+
+---
+
+## How to Run
+
+**Prerequisites:** Python 3.9+ and a running MongoDB instance (local or cloud URI).
 
 ```bash
-cd webhook-repo
-
-# 1. Create virtualenv and install dependencies
+# 1. Create virtual environment and install dependencies
 python3 -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
+source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
-# 2. Set MongoDB (optional if MongoDB is already on localhost:27017)
+# 2. Configure environment (optional if MongoDB is on localhost:27017)
 cp .env.example .env
 # Edit .env and set MONGODB_URI if needed, e.g.:
 # MONGODB_URI=mongodb://localhost:27017
 # MONGODB_DB=webhook_events
 
-# 3. Load .env and start the app
+# 3. Load .env and start the application
 export $(grep -v '^#' .env | xargs)
 python app.py
 ```
 
-Then open **http://localhost:5000** in your browser. You’ll see the UI; it will stay empty until events are stored (after you configure the webhook in **action-repo** and trigger pushes/PRs/merges).
+Open **http://localhost:5000** in a browser. The UI remains empty until webhook events are received (after configuring the webhook in **action-repo** and triggering pushes, PRs, or merges).
 
-**To receive webhooks from GitHub**, your server must be reachable from the internet. For local testing use [ngrok](https://ngrok.com): run `ngrok http 5000`, then in **action-repo** on GitHub set **Settings → Webhooks → Payload URL** to `https://<your-ngrok-host>/webhook`.
-
----
-
-## GitHub webhook (action-repo)
-
-In your **action-repo** on GitHub:
-
-- **Settings → Webhooks → Add webhook**
-- **Payload URL:** `https://<your-webhook-server>/webhook`
-- **Content type:** `application/json`
-- **Events:** “Just the push event” and “Pull requests” (or “Send me everything”)
-- Save.
-
-Use a tunnel (e.g. ngrok) for local testing: `ngrok http 5000` and use the HTTPS URL as Payload URL.
+**Note:** For GitHub to reach the server, it must be publicly accessible. For local development, use a tunnel such as [ngrok](https://ngrok.com): run `ngrok http 5000` and set the webhook **Payload URL** in **action-repo** to `https://<your-ngrok-host>/webhook`.
 
 ---
 
-## How to test (see webhooks in the browser)
+## GitHub Webhook Setup (action-repo)
 
-1. **Start the app** (with `.env` loaded and MongoDB running):
+In the **action-repo** repository on GitHub:
+
+1. Go to **Settings → Webhooks → Add webhook**.
+2. **Payload URL:** `https://<your-webhook-server>/webhook`
+3. **Content type:** `application/json`
+4. **Which events:** enable **Push** and **Pull requests** (or "Send me everything").
+5. Save the webhook.
+
+For local testing, use a tunnel (e.g. `ngrok http 5000`) and set the Payload URL to the tunnel’s HTTPS URL + `/webhook`.
+
+---
+
+## How to Test (End-to-End)
+
+1. **Start the application** (with `.env` loaded and MongoDB running):
    ```bash
-   cd webhook-repo && source venv/bin/activate
+   source venv/bin/activate
    export $(grep -v '^#' .env | xargs)
    python app.py
    ```
 
-2. **Start ngrok** (so GitHub can reach your machine):
+2. **Start ngrok** so GitHub can reach the machine:
    ```bash
    ngrok http 5000
    ```
    Copy the HTTPS URL (e.g. `https://abc12.ngrok-free.app`).
 
 3. **Add the webhook in action-repo** on GitHub:
-   - Open **action-repo** → **Settings** → **Webhooks** → **Add webhook**
-   - **Payload URL:** `https://<your-ngrok-url>/webhook` (e.g. `https://abc12.ngrok-free.app/webhook`)
+   - **Settings → Webhooks → Add webhook**
+   - **Payload URL:** `https://<your-ngrok-url>/webhook`
    - **Content type:** `application/json`
-   - **Which events:** enable **Push** and **Pull requests** → **Add webhook**
+   - Enable **Push** and **Pull requests** → **Add webhook**
 
-4. **Open the UI in your browser:** go to **http://localhost:5000** (you use localhost for the UI; GitHub uses the ngrok URL only for sending webhooks).
+4. **Open the UI:** go to **http://localhost:5000** (GitHub sends events to the ngrok URL; the UI is accessed via localhost).
 
 5. **Trigger events** in **action-repo**:
-   - **PUSH:** Make a commit and push to any branch (e.g. `git push origin main`).
-   - **PULL_REQUEST:** Create a PR from one branch to another (e.g. branch `staging` → `main`).
-   - **MERGE:** Merge that PR (Merge pull request button).
+   - **PUSH:** Commit and push to any branch (e.g. `git push origin main`).
+   - **PULL_REQUEST:** Create a PR from one branch to another (e.g. `staging` → `main`).
+   - **MERGE:** Merge the PR via "Merge pull request".
 
-6. **See results:** The UI polls every 15 seconds. Within about 15 seconds after each action you should see a new line (e.g. *"YourName pushed to main on ..."*). If nothing appears, check the **webhook** page on GitHub for the last delivery and any error response.
+6. **Verify:** The UI polls every 15 seconds. Within about 15 seconds after each action, a new line should appear (e.g. *"YourName pushed to main on ..."*). If not, check the webhook **Recent Deliveries** on GitHub for errors.
 
 ---
 
-## API
+## API Reference
 
-- `GET /` — UI (polls `/api/events` every 15 seconds).
-- `GET /api/events` — Returns latest events from MongoDB (for polling).
-- `POST /webhook` — Receives GitHub webhooks; stores Push, Pull Request, and Merge (closed + merged PR) in MongoDB.
+| Method | Path           | Description                                                                 |
+|--------|----------------|-----------------------------------------------------------------------------|
+| GET    | `/`            | Web UI; polls `/api/events` every 15 seconds.                              |
+| GET    | `/api/events`  | Returns the latest stored events from MongoDB (used by the UI).             |
+| POST   | `/webhook`     | Receives GitHub webhooks; stores Push, Pull Request, and Merge in MongoDB.  |
 
-## MongoDB schema
+---
 
-Each stored document:
+## MongoDB Schema
 
-| Field         | Type     | Description                                      |
-|---------------|----------|--------------------------------------------------|
-| `_id`         | ObjectID | MongoDB default                                  |
-| `request_id`  | string   | Commit hash (push) or PR number (pull/merge)     |
-| `author`      | string   | GitHub user who performed the action             |
-| `action`      | string   | `PUSH`, `PULL_REQUEST`, or `MERGE`               |
-| `from_branch` | string   | Source branch (LHS)                              |
-| `to_branch`   | string   | Target branch (RHS)                              |
-| `timestamp`   | string   | UTC datetime of the action                      |
+Each stored event document:
+
+| Field         | Type     | Description                                   |
+|---------------|----------|-----------------------------------------------|
+| `_id`         | ObjectID | MongoDB default                               |
+| `request_id`  | string   | Commit hash (push) or PR number (pull/merge)  |
+| `author`      | string   | GitHub user who performed the action          |
+| `action`      | string   | `PUSH`, `PULL_REQUEST`, or `MERGE`            |
+| `from_branch` | string   | Source branch (LHS)                           |
+| `to_branch`   | string   | Target branch (RHS)                           |
+| `timestamp`   | string   | UTC datetime of the action                    |
+
+---
+
+## Project Structure
+
+- `app.py` — Flask app, routes (`/`, `/api/events`, `/webhook`), and webhook parsing.
+- `db.py` — MongoDB connection and event storage helpers.
+- `templates/index.html` — UI template for displaying events.
+- `requirements.txt` — Python dependencies.
+- `.env.example` — Example environment variables (copy to `.env` and configure).
